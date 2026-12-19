@@ -1,138 +1,112 @@
-# brace-expansion
+# base64 [![Build status](https://travis-ci.org/mathiasbynens/base64.svg?branch=master)](https://travis-ci.org/mathiasbynens/base64) [![Code coverage status](http://img.shields.io/coveralls/mathiasbynens/base64/master.svg)](https://coveralls.io/r/mathiasbynens/base64)
 
-[Brace expansion](https://www.gnu.org/software/bash/manual/html_node/Brace-Expansion.html),
-as known from sh/bash, in JavaScript.
+_base64_ is a robust base64 encoder/decoder that is fully compatible with [`atob()` and `btoa()`](https://html.spec.whatwg.org/multipage/webappapis.html#atob), written in JavaScript. The base64-encoding and -decoding algorithms it uses are fully [RFC 4648](https://tools.ietf.org/html/rfc4648#section-4) compliant.
 
-[![CI](https://github.com/juliangruber/brace-expansion/actions/workflows/ci.yml/badge.svg)](https://github.com/juliangruber/brace-expansion/actions/workflows/ci.yml)
-[![downloads](https://img.shields.io/npm/dm/brace-expansion.svg)](https://www.npmjs.org/package/brace-expansion)
+## Installation
 
-## Example
+Via [npm](https://www.npmjs.com/):
+
+```bash
+npm install base-64
+```
+
+In a browser:
+
+```html
+<script src="base64.js"></script>
+```
+
+In [Narwhal](http://narwhaljs.org/), [Node.js](https://nodejs.org/), and [RingoJS](http://ringojs.org/):
 
 ```js
-import { expand } from 'brace-expansion'
+var base64 = require('base-64');
+```
 
-expand('file-{a,b,c}.jpg')
-// => ['file-a.jpg', 'file-b.jpg', 'file-c.jpg']
+In [Rhino](http://www.mozilla.org/rhino/):
 
-expand('-v{,,}')
-// => ['-v', '-v', '-v']
+```js
+load('base64.js');
+```
 
-expand('file{0..2}.jpg')
-// => ['file0.jpg', 'file1.jpg', 'file2.jpg']
+Using an AMD loader like [RequireJS](http://requirejs.org/):
 
-expand('file-{a..c}.jpg')
-// => ['file-a.jpg', 'file-b.jpg', 'file-c.jpg']
-
-expand('file{2..0}.jpg')
-// => ['file2.jpg', 'file1.jpg', 'file0.jpg']
-
-expand('file{0..4..2}.jpg')
-// => ['file0.jpg', 'file2.jpg', 'file4.jpg']
-
-expand('file-{a..e..2}.jpg')
-// => ['file-a.jpg', 'file-c.jpg', 'file-e.jpg']
-
-expand('file{00..10..5}.jpg')
-// => ['file00.jpg', 'file05.jpg', 'file10.jpg']
-
-expand('{{A..C},{a..c}}')
-// => ['A', 'B', 'C', 'a', 'b', 'c']
-
-expand('ppp{,config,oe{,conf}}')
-// => ['ppp', 'pppconfig', 'pppoe', 'pppoeconf']
+```js
+require(
+  {
+    'paths': {
+      'base64': 'path/to/base64'
+    }
+  },
+  ['base64'],
+  function(base64) {
+    console.log(base64);
+  }
+);
 ```
 
 ## API
 
-```js
-import { expand } from 'brace-expansion'
-```
+### `base64.version`
 
-The same function is also available as a default import,
-`import expand from 'brace-expansion'`.
+A string representing the semantic version number.
 
-### const expanded = expand(str, [options])
+### `base64.encode(input)`
 
-Return an array of all possible and valid expansions of `str`. If
-none are found, `[str]` is returned.
-
-The `options` object can provide a `max` value to cap the number
-of expansions allowed. This is limited to `100_000` by default,
-to prevent DoS attacks.
+This function takes a byte string (the `input` parameter) and encodes it according to base64. The input data must be in the form of a string containing only characters in the range from U+0000 to U+00FF, each representing a binary byte with values `0x00` to `0xFF`. The `base64.encode()` function is designed to be fully compatible with [`btoa()` as described in the HTML Standard](https://html.spec.whatwg.org/multipage/webappapis.html#dom-windowbase64-btoa).
 
 ```js
-const expansions = expand('{1..100}'.repeat(5), {
-  max: 100,
-})
-// expansions.length will be 100, not 100^5
+var encodedData = base64.encode(input);
 ```
 
-The `options` object can also provide a `maxLength` value to cap the
-total number of characters across all expansions. This is limited to
-`4_000_000` by default, to prevent memory exhaustion from inputs whose
-result count stays under `max` while each result grows very long.
+To base64-encode any Unicode string, [encode it as UTF-8 first](https://github.com/mathiasbynens/utf8.js#utf8encodestring):
 
 ```js
-const expansions = expand('{a,b}'.repeat(1500), {
-  maxLength: 10_000,
-})
+var base64 = require('base-64');
+var utf8 = require('utf8');
+
+var text = 'foo © bar 𝌆 baz';
+var bytes = utf8.encode(text);
+var encoded = base64.encode(bytes);
+console.log(encoded);
+// → 'Zm9vIMKpIGJhciDwnYyGIGJheg=='
 ```
 
-Three more options bound the work a call does rather than its output.
-Past each of them, the part of `str` that is left comes back literally
-instead of being expanded, and nothing is thrown.
+### `base64.decode(input)`
 
-- `maxDepth` caps how deeply nested brace sets are followed. This is
-  limited to `1_000` by default, to prevent stack exhaustion.
-- `maxRewrites` caps how many times Bash's `{a},b}` quirk, where a
-  brace set followed by a comma set still expands, may restart the
-  parse. This is limited to `1_000` by default.
-- `maxSteps` caps the total work: each character the parser scans,
-  each result it builds and each sequence value it generates is one
-  step, a zero-padded value is one per character, and each string it
-  starts expanding, `str` itself or a member of a brace set, costs 16
-  more. This is limited to `20_000_000` by default, which takes well
-  under a second to spend, to prevent CPU exhaustion. Ordinary
-  patterns need a few hundred steps, and nesting to the full
-  `maxDepth` about 4 million. If you raise `max` or `maxLength`,
-  raise this too.
-
-When `maxSteps` runs out partway, the top-level brace sets before the
-point where it ran out stay expanded, so the result can be partly
-expanded rather than `[str]`:
+This function takes a base64-encoded string (the `input` parameter) and decodes it. The return value is in the form of a string containing only characters in the range from U+0000 to U+00FF, each representing a binary byte with values `0x00` to `0xFF`. The `base64.decode()` function is designed to be fully compatible with [`atob()` as described in the HTML Standard](https://html.spec.whatwg.org/multipage/webappapis.html#dom-windowbase64-atob).
 
 ```js
-expand('{a,b}' + '{'.repeat(10_000) + 'c,d' + '}'.repeat(10_000))
-// ['a{{{...c,d...}}}', 'b{{{...c,d...}}}']
+var decodedData = base64.decode(encodedData);
 ```
 
-Pass `Infinity` to lift any of these bounds.
-
-Valid expansions are:
+To base64-decode UTF-8-encoded data back into a Unicode string, [UTF-8-decode it](https://github.com/mathiasbynens/utf8.js#utf8decodebytestring) after base64-decoding it:
 
 ```js
-;/^(.*,)+(.+)?$/
-// {a,b,...}
+var encoded = 'Zm9vIMKpIGJhciDwnYyGIGJheg==';
+var bytes = base64.decode(encoded);
+var text = utf8.decode(bytes);
+console.log(text);
+// → 'foo © bar 𝌆 baz'
 ```
 
-A comma separated list of options, like `{a,b}` or `{a,{b,c}}` or `{,a,}`.
+## Support
 
-```js
-;/^-?\d+\.\.-?\d+(\.\.-?\d+)?$/
-// {x..y[..incr]}
-```
+_base64_ is designed to work in at least Node.js v0.10.0, Narwhal 0.3.2, RingoJS 0.8-0.9, PhantomJS 1.9.0, Rhino 1.7RC4, as well as old and modern versions of Chrome, Firefox, Safari, Opera, and Internet Explorer.
 
-A numeric sequence from `x` to `y` inclusive, with optional increment.
-If `x` or `y` start with a leading `0`, all the numbers will be padded
-to have equal length. Negative numbers and backwards iteration work too.
+## Unit tests & code coverage
 
-```js
-;/^-?\d+\.\.-?\d+(\.\.-?\d+)?$/
-// {x..y[..incr]}
-```
+After cloning this repository, run `npm install` to install the dependencies needed for development and testing. You may want to install Istanbul _globally_ using `npm install istanbul -g`.
 
-An alphabetic sequence from `x` to `y` inclusive, with optional increment.
-`x` and `y` must be exactly one character, and if given, `incr` must be a
-number.
+Once that’s done, you can run the unit tests in Node using `npm test` or `node tests/tests.js`. To run the tests in Rhino, Ringo, Narwhal, and web browsers as well, use `grunt test`.
 
-For compatibility reasons, the string `${` is not eligible for brace expansion.
+To generate the code coverage report, use `grunt cover`.
+
+## Author
+
+| [![twitter/mathias](https://gravatar.com/avatar/24e08a9ea84deb17ae121074d0f17125?s=70)](https://twitter.com/mathias "Follow @mathias on Twitter") |
+|---|
+| [Mathias Bynens](https://mathiasbynens.be/) |
+
+## License
+
+_base64_ is available under the [MIT](https://mths.be/mit) license.
