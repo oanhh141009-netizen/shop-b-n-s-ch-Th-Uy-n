@@ -1,36 +1,19 @@
-# wrappy
+# @babel/core
 
-Callback wrapping utility
+> Babel compiler core.
 
-## USAGE
+See our website [@babel/core](https://babeljs.io/docs/babel-core) for more information or the [issues](https://github.com/babel/babel/issues?utf8=%E2%9C%93&q=is%3Aissue+label%3A%22pkg%3A%20core%22+is%3Aopen) associated with this package.
 
-```javascript
-var wrappy = require("wrappy")
+## Install
 
-// var wrapper = wrappy(wrapperFunction)
+Using npm:
 
-// make sure a cb is called only once
-// See also: http://npm.im/once for this specific use case
-var once = wrappy(function (cb) {
-  var called = false
-  return function () {
-    if (called) return
-    called = true
-    return cb.apply(this, arguments)
-  }
-})
+```sh
+npm install --save-dev @babel/core
+```
 
-function printBoo () {
-  console.log('boo')
-}
-// has some rando property
-printBoo.iAmBooPrinter = true
+or using yarn:
 
-var onlyPrintOnce = once(printBoo)
-
-onlyPrintOnce() // prints 'boo'
-onlyPrintOnce() // does nothing
-
-// random property is retained!
-assert.equal(onlyPrintOnce.iAmBooPrinter, true)
+```sh
+yarn add @babel/core --dev
 ```
