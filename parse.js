@@ -1,230 +1,601 @@
-/*
+'use strict';
 
-nodemon is a utility for node, and replaces the use of the executable
-node. So the user calls `nodemon foo.js` instead.
+var getSideChannel = require('side-channel');
+var utils = require('./utils');
 
-nodemon can be run in a number of ways:
+var has = Object.prototype.hasOwnProperty;
+var isArray = Array.isArray;
+var getPrototypeOf = Object.getPrototypeOf;
+var fromCharCode = String.fromCharCode;
 
-`nodemon` - tries to use package.json#main property to run
-`nodemon` - if no package, looks for index.js
-`nodemon app.js` - runs app.js
-`nodemon --arg app.js --apparg` - eats arg1, and runs app.js with apparg
-`nodemon --apparg` - as above, but passes apparg to package.json#main (or
-  index.js)
-`nodemon --debug app.js
-
-*/
-
-var fs = require('fs');
-var path = require('path');
-var existsSync = fs.existsSync || path.existsSync;
-
-module.exports = parse;
-
-/**
- * Parses the command line arguments `process.argv` and returns the
- * nodemon options, the user script and the executable script.
- *
- * @param  {Array<string> | string} argv full process arguments, including `node` leading arg
- * @return {Object} { options, script, args }
- */
-function parse(argv) {
-  if (typeof argv === 'string') {
-    argv = argv.split(' ');
-  }
-
-  var eat = function (i, args) {
-    if (i <= args.length) {
-      return args.splice(i + 1, 1).pop();
+var isPlainContainer = function isPlainContainer(value) {
+    if (!value || typeof value !== 'object') {
+        return false;
     }
-  };
+    if (isArray(value)) {
+        return true;
+    }
+    var proto = getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+};
 
-  var args = argv.slice(2);
-  var script = null;
-  var nodemonOptions = { scriptPosition: null };
+var emptyCopyOf = function emptyCopyOf(value, options) {
+    if (isArray(value)) {
+        var arr = [];
+        arr.length = value.length;
+        return arr;
+    }
+    return options.plainObjects || getPrototypeOf(value) === null ? { __proto__: null } : {};
+};
 
-  var nodemonOpt = nodemonOption.bind(null, nodemonOptions);
-  var lookForArgs = true;
+// `merge` and `compact` modify the containers they are given, so copy the caller's arrays and plain objects first
+var copyInput = function copyInput(input, options) {
+    var copies = getSideChannel();
+    var result = {};
+    var queue = [{ source: input, target: result }];
 
-  // move forward through the arguments
-  for (var i = 0; i < args.length; i++) {
-    // if the argument looks like a file, then stop eating
-    if (!script) {
-      if (args[i] === '.' || existsSync(args[i])) {
-        script = args.splice(i, 1).pop();
-
-        // we capture the position of the script because we'll reinsert it in
-        // the right place in run.js:command (though I'm not sure we should even
-        // take it out of the array in the first place, but this solves passing
-        // arguments to the exec process for now).
-        nodemonOptions.scriptPosition = i;
-        i--;
-        continue;
-      }
+    for (var i = 0; i < queue.length; ++i) {
+        var source = queue[i].source;
+        var target = queue[i].target;
+        var keys = Object.keys(source);
+        for (var j = 0; j < keys.length; ++j) {
+            var value = source[keys[j]];
+            // `target[key] =` would invoke the `__proto__` setter. `setProperty` stores that key as data.
+            if (isPlainContainer(value)) {
+                if (!copies.has(value)) {
+                    var copy = emptyCopyOf(value, options);
+                    copies.set(value, copy);
+                    queue[queue.length] = { source: value, target: copy };
+                }
+                utils.setProperty(target, keys[j], copies.get(value));
+            } else {
+                utils.setProperty(target, keys[j], value);
+            }
+        }
     }
 
-    if (lookForArgs) {
-      // respect the standard way of saying: hereafter belongs to my script
-      if (args[i] === '--') {
-        args.splice(i, 1);
-        nodemonOptions.scriptPosition = i;
-        // cycle back one argument, as we just ate this one up
-        i--;
+    return result;
+};
 
-        // ignore all further nodemon arguments
-        lookForArgs = false;
+var defaults = {
+    allowDots: false,
+    allowEmptyArrays: false,
+    allowPrototypes: false,
+    allowSparse: false,
+    arrayLimit: 20,
+    charset: 'utf-8',
+    charsetSentinel: false,
+    comma: false,
+    decodeDotInKeys: false,
+    decoder: utils.decode,
+    delimiter: '&',
+    depth: 5,
+    duplicates: 'combine',
+    ignoreQueryPrefix: false,
+    interpretNumericEntities: false,
+    parameterLimit: 1000,
+    parseArrays: true,
+    plainObjects: false,
+    strictDepth: false,
+    strictMerge: true,
+    strictNullHandling: false,
+    throwOnLimitExceeded: false
+};
 
-        // move to the next iteration
-        continue;
-      }
+var interpretNumericEntities = function (str) {
+    var skipLowSurrogate = false;
+    return str.replace(/&#(\d+);(?=(?:&#(\d+);)?)/g, function ($0, numberStr, nextStr) {
+        if (skipLowSurrogate) {
+            skipLowSurrogate = false;
+            return '';
+        }
+        var c = parseInt(numberStr, 10);
+        if (c > 0x10FFFF) {
+            // not a code point; `fromCharCode` would keep only the low 16 bits (`&#1114172;` -> `<`), so emit U+FFFD as HTML does
+            return '\uFFFD';
+        }
+        if (c > 0xFFFF) {
+            // `String.fromCodePoint` is not available in every supported engine, so build the surrogate pair by hand
+            c -= 0x10000;
+            return fromCharCode(0xD800 | (c >> 10), 0xDC00 | (c & 0x3FF));
+        }
+        if (c >= 0xD800 && c <= 0xDFFF) {
+            var next = nextStr ? parseInt(nextStr, 10) : 0;
+            if (c <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF) {
+                // older iso-8859-1 `stringify` output wrote an astral character as two surrogate-half entities
+                skipLowSurrogate = true;
+                return fromCharCode(c, next);
+            }
+            // a lone surrogate half is not a character, so emit U+FFFD as HTML does
+            return '�';
+        }
+        return fromCharCode(c);
+    });
+};
 
-      if (nodemonOpt(args[i], eat.bind(null, i, args)) !== false) {
-        args.splice(i, 1);
-        // cycle back one argument, as we just ate this one up
-        i--;
-      }
+var parseArrayValue = function (val, options, currentArrayLength) {
+    if (val && typeof val === 'string' && options.comma && val.indexOf(',') > -1) {
+        if (options.throwOnLimitExceeded) {
+            var commaCount = 0;
+            var commaIndex = val.indexOf(',');
+            while (commaIndex > -1) {
+                commaCount += 1;
+                if (commaCount >= options.arrayLimit) {
+                    throw new RangeError('Array limit exceeded. Only ' + options.arrayLimit + ' element' + (options.arrayLimit === 1 ? '' : 's') + ' allowed in an array.');
+                }
+                commaIndex = val.indexOf(',', commaIndex + 1);
+            }
+        }
+        return val.split(',');
     }
-  }
 
-  nodemonOptions.script = script;
-  nodemonOptions.args = args;
+    if (
+        options.throwOnLimitExceeded
+        && currentArrayLength >= options.arrayLimit
+        && currentArrayLength > 0
+    ) {
+        throw new RangeError('Array limit exceeded. Only ' + options.arrayLimit + ' element' + (options.arrayLimit === 1 ? '' : 's') + ' allowed in an array.');
+    }
 
-  return nodemonOptions;
-}
+    return val;
+};
 
+// `utils.combine` copies its first argument, so folding every duplicate of a key through it is quadratic.
+// `own` means `existing` is the array it returned for this key earlier in this parse, which nothing else references.
+var combineDuplicate = function combineDuplicate(existing, val, own, options) {
+    var values = isArray(val) ? val : [val];
+    if (own && isArray(existing) && !utils.isOverflow(val) && existing.length + values.length <= options.arrayLimit) {
+        var offset = existing.length;
+        for (var i = 0; i < values.length; ++i) {
+            if (has.call(values, i)) {
+                existing[offset + i] = values[i]; // eslint-disable-line no-param-reassign
+            }
+        }
+        existing.length = offset + values.length; // eslint-disable-line no-param-reassign
+        return existing;
+    }
+    return utils.combine(existing, val, options.arrayLimit, options.plainObjects, options.throwOnLimitExceeded);
+};
 
-/**
- * Given an argument (ie. from process.argv), sets nodemon
- * options and can eat up the argument value
- *
- * @param {import('../..').NodemonSettings} options object that will be updated
- * @param {String} arg current argument from argv
- * @param {Function} eatNext the callback to eat up the next argument in argv
- * @return {Boolean} false if argument was not a nodemon arg
- */
-function nodemonOption(options, arg, eatNext) {
-  // line separation on purpose to help legibility
-  if (arg === '--help' || arg === '-h' || arg === '-?') {
-    var help = eatNext();
-    options.help = help ? help : true;
-  } else
+// This is what browsers will submit when the ✓ character occurs in an
+// application/x-www-form-urlencoded body and the encoding of the page containing
+// the form is iso-8859-1, or when the submitted form has an accept-charset
+// attribute of iso-8859-1. Presumably also with other charsets that do not contain
+// the ✓ character, such as us-ascii.
+var isoSentinel = 'utf8=%26%2310003%3b'; // encodeURIComponent('&#10003;'), lowercased
 
-  if (arg === '--version' || arg === '-v') {
-    options.version = true;
-  } else
+// These are the percent-encoded utf-8 octets representing a checkmark, indicating that the request actually is utf-8 encoded.
+var charsetSentinel = 'utf8=%e2%9c%93'; // encodeURIComponent('✓'), lowercased
 
-  if (arg === '--no-update-notifier') {
-    options.noUpdateNotifier = true;
-  } else
+// Behaves like `key.replace(/\.([^.[]+)/g, '[$1]')`, but only rewrites a dot
+// that sits at bracket depth 0. A literal dot already inside a `[...]` segment
+// is left untouched instead of corrupting the key (e.g. "outer[a.b]"). (#617)
+var topLevelDotsToBrackets = function topLevelDotsToBrackets(key) {
+    var result = '';
+    var depth = 0;
+    for (var i = 0; i < key.length; i += 1) {
+        var cu = key.charCodeAt(i);
+        if (cu === 0x5B) { // '['
+            depth += 1;
+            result += '[';
+        } else if (cu === 0x5D) { // ']'
+            if (depth > 0) {
+                depth -= 1;
+            }
+            result += ']';
+        } else if (
+            cu === 0x2E // '.'
+            && depth === 0
+            && i + 1 < key.length
+            && key.charCodeAt(i + 1) !== 0x2E // not another '.'
+            && key.charCodeAt(i + 1) !== 0x5B // not '['
+        ) {
+            var start = i + 1;
+            var j = start;
+            while (j < key.length && key.charCodeAt(j) !== 0x2E && key.charCodeAt(j) !== 0x5B) {
+                j += 1;
+            }
+            result += '[' + key.slice(start, j) + ']';
+            i = j - 1;
+        } else {
+            result += key.charAt(i);
+        }
+    }
+    return result;
+};
 
-  if (arg === '--spawn') {
-    options.spawn = true;
-  } else
+var parseValues = function parseQueryStringValues(str, options) {
+    var obj = { __proto__: null };
+    var combined = { __proto__: null };
 
-  if (arg === '--dump') {
-    options.dump = true;
-  } else
+    var cleanStr = options.ignoreQueryPrefix ? str.replace(/^\?/, '') : str;
+    var rawStr = cleanStr;
+    cleanStr = cleanStr.replace(/%5B/gi, '[').replace(/%5D/gi, ']');
 
-  if (arg === '--verbose' || arg === '-V') {
-    options.verbose = true;
-  } else
+    var limit = options.parameterLimit === Infinity ? void undefined : options.parameterLimit;
+    var splitLimit = options.throwOnLimitExceeded && typeof limit !== 'undefined' ? limit + 1 : limit;
+    var parts = cleanStr.split(options.delimiter, splitLimit);
 
-  if (arg === '--legacy-watch' || arg === '-L') {
-    options.legacyWatch = true;
-  } else
+    // only a literal `]=` still ends the key after the first `=`; splitting the raw string is deferred to the rare part that needs it
+    var rawParts;
+    var hasLiteralBracketEquals = function (index) {
+        if (!rawParts) {
+            rawParts = rawStr.split(options.delimiter, splitLimit);
+        }
+        return rawParts.length !== parts.length || rawParts[index].indexOf(']=') !== -1;
+    };
 
-  if (arg === '--polling-interval' || arg === '-P') {
-    options.pollingInterval = parseInt(eatNext(), 10);
-  } else
+    if (options.throwOnLimitExceeded && typeof limit !== 'undefined' && parts.length > limit) {
+        throw new RangeError('Parameter limit exceeded. Only ' + limit + ' parameter' + (limit === 1 ? '' : 's') + ' allowed.');
+    }
 
-  // Depricated as this is "on" by default
-  if (arg === '--js') {
-    options.js = true;
-  } else
+    var skipIndex = -1; // Keep track of where the utf8 sentinel was found
+    var i;
 
-  if (arg === '--quiet' || arg === '-q') {
-    options.quiet = true;
-  } else
+    var charset = options.charset;
+    if (options.charsetSentinel) {
+        for (i = 0; i < parts.length; ++i) {
+            if (parts[i].indexOf('utf8=') === 0) {
+                // percent escapes are case-insensitive, so the sentinel matches in either hex case
+                var sentinel = parts[i].toLowerCase();
+                if (sentinel === charsetSentinel) {
+                    charset = 'utf-8';
+                } else if (sentinel === isoSentinel) {
+                    charset = 'iso-8859-1';
+                }
+                skipIndex = i;
+                i = parts.length; // The eslint settings do not allow break;
+            }
+        }
+    }
 
-  if (arg === '--config') {
-    options.configFile = eatNext();
-  } else
+    for (i = 0; i < parts.length; ++i) {
+        if (i === skipIndex) {
+            continue;
+        }
+        var part = parts[i];
 
-  if (arg === '--watch' || arg === '-w') {
-    if (!options.watch) { options.watch = []; }
-    options.watch.push(eatNext());
-  } else
+        // `]=` lets a bracket group contain `=` (`a[>=]=23`), but only a group that opens before the first `=`
+        var equalsPos = part.indexOf('=');
+        var bracketEqualsPos = part.indexOf(']=');
+        var pos = bracketEqualsPos === -1
+            || bracketEqualsPos + 1 === equalsPos
+            || (part.lastIndexOf('[', equalsPos) === -1 && !hasLiteralBracketEquals(i))
+            ? equalsPos
+            : bracketEqualsPos + 1;
 
-  if (arg === '--ignore' || arg === '-i') {
-    if (!options.ignore) { options.ignore = []; }
-    options.ignore.push(eatNext());
-  } else
+        // `[]` belongs to the key, so look for it at the split point, not anywhere in the part
+        var keyEnd = pos === -1 ? part.length : pos;
+        var isEmptyBracketKey = keyEnd > 1 && part.slice(keyEnd - 2, keyEnd) === '[]';
 
-  if (arg === '--exitcrash') {
-    options.exitCrash = true;
-  } else
+        var key;
+        var val;
+        if (pos === -1) {
+            key = options.decoder(part, defaults.decoder, charset, 'key');
+            if (key === null) {
+                continue;
+            }
+            val = options.strictNullHandling ? null : '';
+        } else {
+            key = options.decoder(part.slice(0, pos), defaults.decoder, charset, 'key');
 
-  if (arg === '--delay' || arg === '-d') {
-    options.delay = parseDelay(eatNext());
-  } else
+            if (key === null) {
+                continue;
+            }
+        }
 
-  if (arg === '--exec' || arg === '-x') {
-    options.exec = eatNext();
-  } else
+        // these escapes are decoded case-insensitively later, so give each one a single spelling for `duplicates`
+        if (typeof key === 'string' && options.decodeDotInKeys) {
+            key = key.replace(/%2e/g, '%2E');
+        }
 
-  if (arg === '--no-stdin' || arg === '-I') {
-    options.stdin = false;
-  } else
+        if (pos !== -1) {
+            val = utils.maybeMap(
+                parseArrayValue(
+                    part.slice(pos + 1),
+                    options,
+                    isArray(obj[key]) && (options.duplicates === 'combine' || isEmptyBracketKey) ? obj[key].length : 0
+                ),
+                function (encodedVal) {
+                    return options.decoder(encodedVal, defaults.decoder, charset, 'value');
+                }
+            );
+        }
 
-  if (arg === '--on-change-only' || arg === '-C') {
-    options.runOnChangeOnly = true;
-  } else
+        if (val && options.interpretNumericEntities && charset === 'iso-8859-1') {
+            val = utils.maybeMap(val, function (value) {
+                return value ? interpretNumericEntities(String(value)) : value;
+            });
+        }
 
-  if (arg === '--ext' || arg === '-e') {
-    options.ext = eatNext();
-  } else
+        if (isEmptyBracketKey) {
+            val = isArray(val) ? [val] : val;
+        }
 
-  if (arg === '--no-colours' || arg === '--no-colors') {
-    options.colours = false;
-  } else
+        if (options.comma && isArray(val) && val.length > options.arrayLimit) {
+            val = utils.combine([], val, options.arrayLimit, options.plainObjects, options.throwOnLimitExceeded);
+        }
 
-  if (arg === '--signal' || arg === '-s') {
-    options.signal = eatNext();
-  } else
+        var existing = has.call(obj, key);
+        if (existing && (options.duplicates === 'combine' || isEmptyBracketKey)) {
+            obj[key] = combineDuplicate(obj[key], val, obj[key] === combined[key], options);
+            combined[key] = obj[key];
+        } else if (!existing || options.duplicates === 'last') {
+            obj[key] = val;
+        }
+    }
 
-  if (arg === '--cwd') {
-    options.cwd = eatNext();
+    return obj;
+};
 
-    // go ahead and change directory. This is primarily for nodemon tools like
-    // grunt-nodemon - we're doing this early because it will affect where the
-    // user script is searched for.
-    process.chdir(path.resolve(options.cwd));
-  } else {
+var stripWrappingBrackets = function stripWrappingBrackets(key) {
+    return key.charAt(0) === '[' && key.charAt(key.length - 1) === ']' ? key.slice(1, -1) : key;
+};
 
-    // this means we didn't match
-    return false;
-  }
-}
+var parseObject = function (chain, val, options, valuesParsed) {
+    var currentArrayLength = 0;
+    if (chain.length > 0 && chain[chain.length - 1] === '[]') {
+        var parentKey = chain.slice(0, -1).join('');
+        currentArrayLength = Array.isArray(val) && val[parentKey] ? val[parentKey].length : 0;
+    }
 
-/**
- * Given an argument (ie. from nodemonOption()), will parse and return the
- * equivalent millisecond value or 0 if the argument cannot be parsed
- *
- * @param {String} value argument value given to the --delay option
- * @return {Number} millisecond equivalent of the argument
- */
-function parseDelay(value) {
-  var millisPerSecond = 1000;
-  var millis = 0;
+    var leaf = valuesParsed ? val : parseArrayValue(val, options, currentArrayLength);
+    if (leaf !== val && isArray(leaf) && leaf.length > options.arrayLimit) {
+        leaf = utils.combine([], leaf, options.arrayLimit, options.plainObjects, options.throwOnLimitExceeded);
+    }
 
-  if (value.match(/^\d*ms$/)) {
-    // Explicitly parse for milliseconds when using ms time specifier
-    millis = parseInt(value, 10);
-  } else {
-    // Otherwise, parse for seconds, with or without time specifier then convert
-    millis = parseFloat(value) * millisPerSecond;
-  }
+    for (var i = chain.length - 1; i >= 0; --i) {
+        var obj;
+        var root = chain[i];
 
-  return isNaN(millis) ? 0 : millis;
-}
+        if (root === '[]' && options.parseArrays) {
+            if (utils.isOverflow(leaf)) {
+                // leaf is already an overflow object, preserve it
+                obj = leaf;
+            } else {
+                obj = options.allowEmptyArrays && (leaf === '' || (options.strictNullHandling && leaf === null))
+                    ? []
+                    // `utils.combine([], leaf)` without its slow `concat`, when there is nothing to spread and no limit to hit
+                    : utils.isPrimitive(leaf) && options.arrayLimit >= 1 ? [leaf] : utils.combine(
+                        [],
+                        leaf,
+                        options.arrayLimit,
+                        options.plainObjects,
+                        options.throwOnLimitExceeded
+                    );
+            }
+        } else {
+            obj = options.plainObjects ? { __proto__: null } : {};
+            var cleanRoot = stripWrappingBrackets(root);
+            var decodedRoot = options.decodeDotInKeys ? cleanRoot.replace(/%2E/gi, '.') : cleanRoot;
+            var index = parseInt(decodedRoot, 10);
+            var isValidArrayIndex = !isNaN(index)
+                && root !== decodedRoot
+                && String(index) === decodedRoot
+                && index >= 0
+                && options.parseArrays;
+            if (!options.parseArrays && decodedRoot === '') {
+                obj[0] = leaf;
+            } else if (isValidArrayIndex && index < options.arrayLimit) {
+                obj = [];
+                obj[index] = leaf;
+            } else if (isValidArrayIndex && options.throwOnLimitExceeded) {
+                throw new RangeError('Array limit exceeded. Only ' + options.arrayLimit + ' element' + (options.arrayLimit === 1 ? '' : 's') + ' allowed in an array.');
+            } else if (isValidArrayIndex) {
+                obj[index] = leaf;
+                utils.markOverflow(obj, index);
+            } else if (decodedRoot !== '__proto__') {
+                obj[decodedRoot] = leaf;
+            }
+        }
 
+        leaf = obj;
+    }
+
+    return leaf;
+};
+
+// Split a key like "a[b][c[]]" into ['a', '[b]', '[c[]]'] while preserving
+// qs parse semantics for depth/prototype guards.
+var splitKeyIntoSegments = function splitKeyIntoSegments(originalKey, options) {
+    var key = options.allowDots ? topLevelDotsToBrackets(originalKey) : originalKey;
+
+    // depth <= 0 keeps the whole key as one segment
+    if (options.depth <= 0) {
+        // `parseObject` strips one wrapping bracket pair, so guard the key it will store ("[toString]" -> "toString")
+        if (!options.plainObjects && has.call(Object.prototype, stripWrappingBrackets(key))) {
+            if (!options.allowPrototypes) {
+                return;
+            }
+        }
+
+        return [key];
+    }
+
+    var segments = [];
+
+    // parent before the first '[' (may be empty if key starts with '[')
+    var first = key.indexOf('[');
+    var parent = first >= 0 ? key.slice(0, first) : key;
+    if (parent) {
+        if (!options.plainObjects && has.call(Object.prototype, parent)) {
+            if (!options.allowPrototypes) {
+                return;
+            }
+        }
+
+        segments[segments.length] = parent;
+    }
+
+    var n = key.length;
+    var open = first;
+    var collected = 0;
+
+    while (open >= 0 && collected < options.depth) {
+        var level = 1;
+        var i = open + 1;
+        var close = -1;
+
+        // balance nested '[' and ']' inside this bracket group using a nesting level counter
+        while (i < n && close < 0) {
+            var cu = key.charCodeAt(i);
+            if (cu === 0x5B) { // '['
+                level += 1;
+            } else if (cu === 0x5D) { // ']'
+                level -= 1;
+                if (level === 0) {
+                    close = i; // found matching close; loop will exit by condition
+                }
+            }
+            i += 1;
+        }
+
+        if (close < 0) {
+            // Unterminated group: wrap the raw remainder in one bracket pair so it stays
+            // a single literal segment (e.g. "[[]b" -> "[[]b]"); we do not infer missing ']'.
+            segments[segments.length] = '[' + key.slice(open) + ']';
+            return segments;
+        }
+
+        var seg = key.slice(open, close + 1);
+        // prototype guard for the content of this group
+        var content = seg.slice(1, -1);
+        if (!options.plainObjects && has.call(Object.prototype, content) && !options.allowPrototypes) {
+            return;
+        }
+
+        segments[segments.length] = seg;
+        collected += 1;
+
+        // find the next '[' after this balanced group
+        open = key.indexOf('[', close + 1);
+    }
+
+    if (open >= 0) {
+        if (options.strictDepth === true) {
+            throw new RangeError('Input depth exceeded depth option of ' + options.depth + ' and strictDepth is true');
+        }
+
+        segments[segments.length] = '[' + key.slice(open) + ']';
+    }
+
+    return segments;
+};
+
+// a key that `parseKeys` would store unchanged at the top level, so it can skip splitting and merging
+var isFlatKey = function isFlatKey(key, options) {
+    return key !== ''
+        && key !== '__proto__'
+        && key.indexOf('[') === -1
+        && (!options.allowDots || key.indexOf('.') === -1)
+        && (!options.decodeDotInKeys || key.indexOf('%') === -1)
+        && (options.plainObjects || options.allowPrototypes || !has.call(Object.prototype, key));
+};
+
+var parseKeys = function parseQueryStringKeys(givenKey, val, options, valuesParsed) {
+    if (!givenKey) {
+        return;
+    }
+
+    var keys = splitKeyIntoSegments(givenKey, options);
+
+    if (!keys) {
+        return;
+    }
+
+    return parseObject(keys, val, options, valuesParsed);
+};
+
+var normalizeParseOptions = function normalizeParseOptions(opts) {
+    if (!opts) {
+        return defaults;
+    }
+
+    if (typeof opts.allowEmptyArrays !== 'undefined' && typeof opts.allowEmptyArrays !== 'boolean') {
+        throw new TypeError('`allowEmptyArrays` option can only be `true` or `false`, when provided');
+    }
+
+    if (typeof opts.decodeDotInKeys !== 'undefined' && typeof opts.decodeDotInKeys !== 'boolean') {
+        throw new TypeError('`decodeDotInKeys` option can only be `true` or `false`, when provided');
+    }
+
+    if (opts.decoder !== null && typeof opts.decoder !== 'undefined' && typeof opts.decoder !== 'function') {
+        throw new TypeError('Decoder has to be a function.');
+    }
+
+    if (typeof opts.charset !== 'undefined' && opts.charset !== 'utf-8' && opts.charset !== 'iso-8859-1') {
+        throw new TypeError('The charset option must be either utf-8, iso-8859-1, or undefined');
+    }
+
+    if (typeof opts.throwOnLimitExceeded !== 'undefined' && typeof opts.throwOnLimitExceeded !== 'boolean') {
+        throw new TypeError('`throwOnLimitExceeded` option must be a boolean');
+    }
+
+    var charset = typeof opts.charset === 'undefined' ? defaults.charset : opts.charset;
+
+    var duplicates = typeof opts.duplicates === 'undefined' ? defaults.duplicates : opts.duplicates;
+
+    if (duplicates !== 'combine' && duplicates !== 'first' && duplicates !== 'last') {
+        throw new TypeError('The duplicates option must be either combine, first, or last');
+    }
+
+    var allowDots = typeof opts.allowDots === 'undefined' ? opts.decodeDotInKeys === true ? true : defaults.allowDots : !!opts.allowDots;
+
+    return {
+        allowDots: allowDots,
+        allowEmptyArrays: typeof opts.allowEmptyArrays === 'boolean' ? !!opts.allowEmptyArrays : defaults.allowEmptyArrays,
+        allowPrototypes: typeof opts.allowPrototypes === 'boolean' ? opts.allowPrototypes : defaults.allowPrototypes,
+        allowSparse: typeof opts.allowSparse === 'boolean' ? opts.allowSparse : defaults.allowSparse,
+        arrayLimit: typeof opts.arrayLimit === 'number' ? opts.arrayLimit : defaults.arrayLimit,
+        charset: charset,
+        charsetSentinel: typeof opts.charsetSentinel === 'boolean' ? opts.charsetSentinel : defaults.charsetSentinel,
+        comma: typeof opts.comma === 'boolean' ? opts.comma : defaults.comma,
+        decodeDotInKeys: typeof opts.decodeDotInKeys === 'boolean' ? opts.decodeDotInKeys : defaults.decodeDotInKeys,
+        decoder: typeof opts.decoder === 'function' ? opts.decoder : defaults.decoder,
+        delimiter: typeof opts.delimiter === 'string' || utils.isRegExp(opts.delimiter) ? opts.delimiter : defaults.delimiter,
+        // eslint-disable-next-line no-implicit-coercion, no-extra-parens
+        depth: (typeof opts.depth === 'number' || opts.depth === false) ? +opts.depth : defaults.depth,
+        duplicates: duplicates,
+        ignoreQueryPrefix: opts.ignoreQueryPrefix === true,
+        interpretNumericEntities: typeof opts.interpretNumericEntities === 'boolean' ? opts.interpretNumericEntities : defaults.interpretNumericEntities,
+        parameterLimit: typeof opts.parameterLimit === 'number' ? opts.parameterLimit : defaults.parameterLimit,
+        parseArrays: opts.parseArrays !== false,
+        plainObjects: typeof opts.plainObjects === 'boolean' ? opts.plainObjects : defaults.plainObjects,
+        strictDepth: typeof opts.strictDepth === 'boolean' ? !!opts.strictDepth : defaults.strictDepth,
+        strictMerge: typeof opts.strictMerge === 'boolean' ? !!opts.strictMerge : defaults.strictMerge,
+        strictNullHandling: typeof opts.strictNullHandling === 'boolean' ? opts.strictNullHandling : defaults.strictNullHandling,
+        throwOnLimitExceeded: typeof opts.throwOnLimitExceeded === 'boolean' ? opts.throwOnLimitExceeded : false
+    };
+};
+
+module.exports = function (str, opts) {
+    var options = normalizeParseOptions(opts);
+
+    if (str === '' || str === null || typeof str === 'undefined') {
+        return options.plainObjects ? { __proto__: null } : {};
+    }
+
+    var isString = typeof str === 'string';
+    var tempObj = isString ? parseValues(str, options) : copyInput(str, options);
+    var obj = options.plainObjects ? { __proto__: null } : {};
+
+    // Iterate over the keys and setup the new object
+
+    // only object input can hold cycles, so string input skips tracking them
+    var merging = isString ? null : getSideChannel();
+    var keys = Object.keys(tempObj);
+    for (var i = 0; i < keys.length; ++i) {
+        var key = keys[i];
+        if (isString && isFlatKey(key, options)) {
+            obj[key] = has.call(obj, key) ? utils.merge(obj[key], tempObj[key], options) : tempObj[key];
+        } else {
+            obj = utils.merge(obj, parseKeys(key, tempObj[key], options, isString), options, merging);
+        }
+    }
+
+    if (options.allowSparse === true) {
+        return obj;
+    }
+
+    return utils.compact(obj);
+};
