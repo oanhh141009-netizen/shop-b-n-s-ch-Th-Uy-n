@@ -1,14 +1,13 @@
-import getSideChannelList from 'side-channel-list';
-import getSideChannelMap from 'side-channel-map';
-import getSideChannelWeakMap from 'side-channel-weakmap';
-
-declare namespace getSideChannel {
-	type Channel<K, V> =
-		| getSideChannelList.Channel<K, V>
-		| ReturnType<Exclude<typeof getSideChannelMap<K, V>, false>>
-		| ReturnType<Exclude<typeof getSideChannelWeakMap<K, V>, false>>;
+interface IUpdate {
+    pkg: {
+        name: string;
+        version: string;
+    };
+    updateCheckInterval?: number;
+    shouldNotifyInNpmScript?: boolean;
+    distTag?: string;
+    alwaysRun?: boolean;
+    debug?: boolean;
 }
-
-declare function getSideChannel<K, V>(): getSideChannel.Channel<K, V>;
-
-export = getSideChannel;
+declare const simpleUpdateNotifier: (args: IUpdate) => Promise<void>;
+export { simpleUpdateNotifier as default };

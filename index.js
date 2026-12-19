@@ -1,120 +1,224 @@
-'use strict';
+'use strict'
 
-var test = require('tape');
+const EE = require('events').EventEmitter
+const cons = require('constants')
+const fs = require('fs')
 
-var getSideChannel = require('../');
+module.exports = (f, options, cb) => {
+  if (typeof options === 'function')
+    cb = options, options = {}
 
-test('getSideChannel', function (t) {
-	t.test('export', function (st) {
-		st.equal(typeof getSideChannel, 'function', 'is a function');
+  const p = new Promise((res, rej) => {
+    new Touch(validOpts(options, f, null))
+      .on('done', res).on('error', rej)
+  })
 
-		st.equal(getSideChannel.length, 0, 'takes no arguments');
+  return cb ? p.then(res => cb(null, res), cb) : p
+}
 
-		var channel = getSideChannel();
-		st.ok(channel, 'is truthy');
-		st.equal(typeof channel, 'object', 'is an object');
-		st.end();
-	});
+module.exports.sync = module.exports.touchSync = (f, options) =>
+  (new TouchSync(validOpts(options, f, null)), undefined)
 
-	t.test('assert', function (st) {
-		var channel = getSideChannel();
-		st['throws'](
-			function () { channel.assert({}); },
-			TypeError,
-			'nonexistent value throws'
-		);
+module.exports.ftouch = (fd, options, cb) => {
+  if (typeof options === 'function')
+    cb = options, options = {}
 
-		var o = {};
-		channel.set(o, 'data');
-		st.doesNotThrow(function () { channel.assert(o); }, 'existent value noops');
+  const p = new Promise((res, rej) => {
+    new Touch(validOpts(options, null, fd))
+      .on('done', res).on('error', rej)
+  })
 
-		var accessed = false;
-		var trap = {};
-		Object.defineProperty(trap, 'foo', {
-			enumerable: true,
-			get: function () {
-				accessed = true;
-				return 1;
-			}
-		});
-		st['throws'](
-			function () { channel.assert(trap); },
-			TypeError,
-			'missing object key throws'
-		);
-		st.equal(accessed, false, 'a missing object key is not observably accessed');
+  return cb ? p.then(res => cb(null, res), cb) : p
+}
 
-		st.end();
-	});
+module.exports.ftouchSync = (fd, opt) =>
+  (new TouchSync(validOpts(opt, null, fd)), undefined)
 
-	t.test('has', function (st) {
-		var channel = getSideChannel();
-		/** @type {unknown[]} */ var o = [];
+const validOpts = (options, path, fd) => {
+  options = Object.create(options || {})
+  options.fd = fd
+  options.path = path
 
-		st.equal(channel.has(o), false, 'nonexistent value yields false');
+  // {mtime: true}, {ctime: true}
+  // If set to something else, then treat as epoch ms value
+  const now = new Date(options.time || Date.now()).getTime() / 1000
+  if (!options.atime && !options.mtime)
+    options.atime = options.mtime = now
+  else {
+    if (true === options.atime)
+      options.atime = now
 
-		channel.set(o, 'foo');
-		st.equal(channel.has(o), true, 'existent value yields true');
+    if (true === options.mtime)
+      options.mtime = now
+  }
 
-		st.equal(channel.has('abc'), false, 'non object value non existent yields false');
+  let oflags = 0
+  if (!options.force)
+    oflags = oflags | cons.O_RDWR
 
-		channel.set('abc', 'foo');
-		st.equal(channel.has('abc'), true, 'non object value that exists yields true');
+  if (!options.nocreate)
+    oflags = oflags | cons.O_CREAT
 
-		st.end();
-	});
+  options.oflags = oflags
+  return options
+}
 
-	t.test('get', function (st) {
-		var channel = getSideChannel();
-		var o = {};
-		st.equal(channel.get(o), undefined, 'nonexistent value yields undefined');
+class Touch extends EE {
+  constructor (options) {
+    super(options)
+    this.fd = options.fd
+    this.path = options.path
+    this.atime = options.atime
+    this.mtime = options.mtime
+    this.ref = options.ref
+    this.nocreate = !!options.nocreate
+    this.force = !!options.force
+    this.closeAfter = options.closeAfter
+    this.oflags = options.oflags
+    this.options = options
 
-		var data = {};
-		channel.set(o, data);
-		st.equal(channel.get(o), data, '"get" yields data set by "set"');
+    if (typeof this.fd !== 'number') {
+      this.closeAfter = true
+      this.open()
+    } else
+      this.onopen(null, this.fd)
+  }
 
-		st.end();
-	});
+  emit (ev, data) {
+    // we only emit when either done or erroring
+    // in both cases, need to close
+    this.close()
+    return super.emit(ev, data)
+  }
 
-	t.test('set', function (st) {
-		var channel = getSideChannel();
-		var o = function () {};
-		st.equal(channel.get(o), undefined, 'value not set');
+  close () {
+    if (typeof this.fd === 'number' && this.closeAfter)
+      fs.close(this.fd, () => {})
+  }
 
-		channel.set(o, 42);
-		st.equal(channel.get(o), 42, 'value was set');
+  open () {
+    fs.open(this.path, this.oflags, (er, fd) => this.onopen(er, fd))
+  }
 
-		channel.set(o, Infinity);
-		st.equal(channel.get(o), Infinity, 'value was set again');
+  onopen (er, fd) {
+    if (er) {
+      if (er.code === 'EISDIR')
+        this.onopen(null, null)
+      else if (er.code === 'ENOENT' && this.nocreate)
+        this.emit('done')
+      else
+        this.emit('error', er)
+    } else {
+      this.fd = fd
+      if (this.ref)
+        this.statref()
+      else if (!this.atime || !this.mtime)
+        this.fstat()
+      else
+        this.futimes()
+    }
+  }
 
-		var o2 = {};
-		channel.set(o2, 17);
-		st.equal(channel.get(o), Infinity, 'o is not modified');
-		st.equal(channel.get(o2), 17, 'o2 is set');
+  statref () {
+    fs.stat(this.ref, (er, st) => {
+      if (er)
+        this.emit('error', er)
+      else
+        this.onstatref(st)
+    })
+  }
 
-		channel.set(o, 14);
-		st.equal(channel.get(o), 14, 'o is modified');
-		st.equal(channel.get(o2), 17, 'o2 is not modified');
+  onstatref (st) {
+    this.atime = this.atime && st.atime.getTime()/1000
+    this.mtime = this.mtime && st.mtime.getTime()/1000
+    if (!this.atime || !this.mtime)
+      this.fstat()
+    else
+      this.futimes()
+  }
 
-		st.end();
-	});
+  fstat () {
+    const stat = this.fd ? 'fstat' : 'stat'
+    const target = this.fd || this.path
+    fs[stat](target, (er, st) => {
+      if (er)
+        this.emit('error', er)
+      else
+        this.onfstat(st)
+    })
+  }
 
-	t.test('delete', function (st) {
-		var channel = getSideChannel();
-		var o = {};
-		st.equal(channel['delete']({}), false, 'nonexistent value yields false');
+  onfstat (st) {
+    if (typeof this.atime !== 'number')
+      this.atime = st.atime.getTime()/1000
 
-		channel.set(o, 42);
-		st.equal(channel.has(o), true, 'value is set');
+    if (typeof this.mtime !== 'number')
+      this.mtime = st.mtime.getTime()/1000
 
-		st.equal(channel['delete']({}), false, 'nonexistent value still yields false');
+    this.futimes()
+  }
 
-		st.equal(channel['delete'](o), true, 'deleted value yields true');
+  futimes () {
+    const utimes = this.fd ? 'futimes' : 'utimes'
+    const target = this.fd || this.path
+    fs[utimes](target, ''+this.atime, ''+this.mtime, er => {
+      if (er)
+        this.emit('error', er)
+      else
+        this.emit('done')
+    })
+  }
+}
 
-		st.equal(channel.has(o), false, 'value is no longer set');
+class TouchSync extends Touch {
+  open () {
+    try {
+      this.onopen(null, fs.openSync(this.path, this.oflags))
+    } catch (er) {
+      this.onopen(er)
+    }
+  }
 
-		st.end();
-	});
+  statref () {
+    let threw = true
+    try {
+      this.onstatref(fs.statSync(this.ref))
+      threw = false
+    } finally {
+      if (threw)
+        this.close()
+    }
+  }
 
-	t.end();
-});
+  fstat () {
+    let threw = true
+    const stat = this.fd ? 'fstatSync' : 'statSync'
+    const target = this.fd || this.path
+    try {
+      this.onfstat(fs[stat](target))
+      threw = false
+    } finally {
+      if (threw)
+        this.close()
+    }
+  }
+
+  futimes () {
+    let threw = true
+    const utimes = this.fd ? 'futimesSync' : 'utimesSync'
+    const target = this.fd || this.path
+    try {
+      fs[utimes](target, this.atime, this.mtime)
+      threw = false
+    } finally {
+      if (threw)
+        this.close()
+    }
+    this.emit('done')
+  }
+
+  close () {
+    if (typeof this.fd === 'number' && this.closeAfter)
+      try { fs.closeSync(this.fd) } catch (er) {}
+  }
+}

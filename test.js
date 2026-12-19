@@ -1,80 +1,70 @@
-var tape = require('tape')
-var pager = require('./')
+'use strict';
 
-tape('get page', function (t) {
-  var pages = pager(1024)
+const assert = require('assert');
 
-  var page = pages.get(0)
+const StreamSearch = require('../lib/sbmh.js');
 
-  t.same(page.offset, 0)
-  t.same(page.buffer, Buffer.alloc(1024))
-  t.end()
-})
+[
+  {
+    needle: '\r\n',
+    chunks: [
+      'foo',
+      ' bar',
+      '\r',
+      '\n',
+      'baz, hello\r',
+      '\n world.',
+      '\r\n Node.JS rules!!\r\n\r\n',
+    ],
+    expect: [
+      [false, 'foo'],
+      [false, ' bar'],
+      [ true, null],
+      [false, 'baz, hello'],
+      [ true, null],
+      [false, ' world.'],
+      [ true, null],
+      [ true, ' Node.JS rules!!'],
+      [ true, ''],
+    ],
+  },
+  {
+    needle: '---foobarbaz',
+    chunks: [
+      '---foobarbaz',
+      'asdf',
+      '\r\n',
+      '---foobarba',
+      '---foobar',
+      'ba',
+      '\r\n---foobarbaz--\r\n',
+    ],
+    expect: [
+      [ true, null],
+      [false, 'asdf'],
+      [false, '\r\n'],
+      [false, '---foobarba'],
+      [false, '---foobarba'],
+      [ true, '\r\n'],
+      [false, '--\r\n'],
+    ],
+  },
+].forEach((test, i) => {
+  console.log(`Running test #${i + 1}`);
+  const { needle, chunks, expect } = test;
 
-tape('get page twice', function (t) {
-  var pages = pager(1024)
-  t.same(pages.length, 0)
+  const results = [];
+  const ss = new StreamSearch(Buffer.from(needle),
+                              (isMatch, data, start, end) => {
+    if (data)
+      data = data.toString('latin1', start, end);
+    else
+      data = null;
+    results.push([isMatch, data]);
+  });
 
-  var page = pages.get(0)
+  for (const chunk of chunks)
+    ss.push(Buffer.from(chunk));
 
-  t.same(page.offset, 0)
-  t.same(page.buffer, Buffer.alloc(1024))
-  t.same(pages.length, 1)
-
-  var other = pages.get(0)
-
-  t.same(other, page)
-  t.end()
-})
-
-tape('get no mutable page', function (t) {
-  var pages = pager(1024)
-
-  t.ok(!pages.get(141, true))
-  t.ok(pages.get(141))
-  t.ok(pages.get(141, true))
-
-  t.end()
-})
-
-tape('get far out page', function (t) {
-  var pages = pager(1024)
-
-  var page = pages.get(1000000)
-
-  t.same(page.offset, 1000000 * 1024)
-  t.same(page.buffer, Buffer.alloc(1024))
-  t.same(pages.length, 1000000 + 1)
-
-  var other = pages.get(1)
-
-  t.same(other.offset, 1024)
-  t.same(other.buffer, Buffer.alloc(1024))
-  t.same(pages.length, 1000000 + 1)
-  t.ok(other !== page)
-
-  t.end()
-})
-
-tape('updates', function (t) {
-  var pages = pager(1024)
-
-  t.same(pages.lastUpdate(), null)
-
-  var page = pages.get(10)
-
-  page.buffer[42] = 1
-  pages.updated(page)
-
-  t.same(pages.lastUpdate(), page)
-  t.same(pages.lastUpdate(), null)
-
-  page.buffer[42] = 2
-  pages.updated(page)
-  pages.updated(page)
-
-  t.same(pages.lastUpdate(), page)
-  t.same(pages.lastUpdate(), null)
-
-  t.end()
-})
+  assert.deepStrictEqual(results, expect);
+});
