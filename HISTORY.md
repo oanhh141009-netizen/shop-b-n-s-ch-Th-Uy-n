@@ -1,250 +1,239 @@
-2.0.0 / 2024-08-31
+v2.1.1. / 2025-12-01
 ==================
 
-  * Drop node <18 support
-  * deps: mime-types@^3.0.0
-  * deps: negotiator@^1.0.0
+* update engines field in the package.json to reflect the current compatibility (Node <18). See: 2.0.0
+* Minor changes (package metadata)
 
-1.3.8 / 2022-02-02
+v2.1.0 / 2025-03-05
 ==================
 
-  * deps: mime-types@~2.1.34
-    - deps: mime-db@~1.51.0
-  * deps: negotiator@0.6.3
+  * deps: 
+    * use caret notation for dependency versions
+    * encodeurl@^2.0.0
+    * debug@^4.4.0
+  * remove `ServerResponse.headersSent` support check
+  * remove setImmediate support check
+  * update test dependencies
+  * remove unnecessary devDependency `safe-buffer`
+  * remove `unpipe` package and use native `unpipe()` method
+  * remove unnecessary devDependency `readable-stream`
+  * refactor: use object spread to copy error headers
+  * refactor: use replaceAll instead of replace with a regex
+  * refactor: replace setHeaders function with optimized inline header setting
 
-1.3.7 / 2019-04-29
+v2.0.0 / 2024-09-02
 ==================
 
-  * deps: negotiator@0.6.2
-    - Fix sorting charset, encoding, and language with extra parameters
+  * drop support for node <18
+  * ignore status message for HTTP/2 (#53) 
 
-1.3.6 / 2019-04-28
+v1.3.1 / 2024-09-11
 ==================
 
-  * deps: mime-types@~2.1.24
-    - deps: mime-db@~1.40.0
+  * deps: encodeurl@~2.0.0
 
-1.3.5 / 2018-02-28
+v1.3.0 / 2024-09-03
 ==================
 
-  * deps: mime-types@~2.1.18
-    - deps: mime-db@~1.33.0
+  * ignore status message for HTTP/2 (#53)
 
-1.3.4 / 2017-08-22
+v1.2.1 / 2024-09-02
 ==================
 
-  * deps: mime-types@~2.1.16
-    - deps: mime-db@~1.29.0
+  * Gracefully handle when handling an error and socket is null
 
-1.3.3 / 2016-05-02
+1.2.0 / 2022-03-22
 ==================
 
-  * deps: mime-types@~2.1.11
-    - deps: mime-db@~1.23.0
-  * deps: negotiator@0.6.1
-    - perf: improve `Accept` parsing speed
-    - perf: improve `Accept-Charset` parsing speed
-    - perf: improve `Accept-Encoding` parsing speed
-    - perf: improve `Accept-Language` parsing speed
+  * Remove set content headers that break response
+  * deps: on-finished@2.4.1
+  * deps: statuses@2.0.1
+    - Rename `425 Unordered Collection` to standard `425 Too Early`
 
-1.3.2 / 2016-03-08
+1.1.2 / 2019-05-09
 ==================
 
-  * deps: mime-types@~2.1.10
-    - Fix extension of `application/dash+xml`
-    - Update primary extension for `audio/mp4`
-    - deps: mime-db@~1.22.0
+  * Set stricter `Content-Security-Policy` header
+  * deps: parseurl@~1.3.3
+  * deps: statuses@~1.5.0
 
-1.3.1 / 2016-01-19
+1.1.1 / 2018-03-06
 ==================
 
-  * deps: mime-types@~2.1.9
-    - deps: mime-db@~1.21.0
+  * Fix 404 output for bad / missing pathnames
+  * deps: encodeurl@~1.0.2
+    - Fix encoding `%` as last character
+  * deps: statuses@~1.4.0
 
-1.3.0 / 2015-09-29
+1.1.0 / 2017-09-24
 ==================
 
-  * deps: mime-types@~2.1.7
-    - deps: mime-db@~1.19.0
-  * deps: negotiator@0.6.0
-    - Fix including type extensions in parameters in `Accept` parsing
-    - Fix parsing `Accept` parameters with quoted equals
-    - Fix parsing `Accept` parameters with quoted semicolons
-    - Lazy-load modules from main entry point
-    - perf: delay type concatenation until needed
+  * Use `res.headersSent` when available
+
+1.0.6 / 2017-09-22
+==================
+
+  * deps: debug@2.6.9
+
+1.0.5 / 2017-09-15
+==================
+
+  * deps: parseurl@~1.3.2
+    - perf: reduce overhead for full URLs
+    - perf: unroll the "fast-path" `RegExp`
+
+1.0.4 / 2017-08-03
+==================
+
+  * deps: debug@2.6.8
+
+1.0.3 / 2017-05-16
+==================
+
+  * deps: debug@2.6.7
+    - deps: ms@2.0.0
+
+1.0.2 / 2017-04-22
+==================
+
+  * deps: debug@2.6.4
+    - deps: ms@0.7.3
+
+1.0.1 / 2017-03-21
+==================
+
+  * Fix missing `</html>` in HTML document
+  * deps: debug@2.6.3
+    - Fix: `DEBUG_MAX_ARRAY_LENGTH`
+
+1.0.0 / 2017-02-15
+==================
+
+  * Fix exception when `err` cannot be converted to a string
+  * Fully URL-encode the pathname in the 404 message
+  * Only include the pathname in the 404 message
+  * Send complete HTML document
+  * Set `Content-Security-Policy: default-src 'self'` header
+  * deps: debug@2.6.1
+    - Allow colors in workers
+    - Deprecated `DEBUG_FD` environment variable set to `3` or higher
+    - Fix error when running under React Native
+    - Use same color for same namespace
+    - deps: ms@0.7.2
+
+0.5.1 / 2016-11-12
+==================
+
+  * Fix exception when `err.headers` is not an object
+  * deps: statuses@~1.3.1
+  * perf: hoist regular expressions
+  * perf: remove duplicate validation path
+
+0.5.0 / 2016-06-15
+==================
+
+  * Change invalid or non-numeric status code to 500
+  * Overwrite status message to match set status code
+  * Prefer `err.statusCode` if `err.status` is invalid
+  * Set response headers from `err.headers` object
+  * Use `statuses` instead of `http` module for status messages
+    - Includes all defined status messages
+
+0.4.1 / 2015-12-02
+==================
+
+  * deps: escape-html@~1.0.3
     - perf: enable strict mode
-    - perf: hoist regular expressions
-    - perf: remove closures getting spec properties
-    - perf: remove a closure from media type parsing
-    - perf: remove property delete from media type parsing
+    - perf: optimize string replacement
+    - perf: use faster string coercion
 
-1.2.13 / 2015-09-06
-===================
-
-  * deps: mime-types@~2.1.6
-    - deps: mime-db@~1.18.0
-
-1.2.12 / 2015-07-30
-===================
-
-  * deps: mime-types@~2.1.4
-    - deps: mime-db@~1.16.0
-
-1.2.11 / 2015-07-16
-===================
-
-  * deps: mime-types@~2.1.3
-    - deps: mime-db@~1.15.0
-
-1.2.10 / 2015-07-01
-===================
-
-  * deps: mime-types@~2.1.2
-    - deps: mime-db@~1.14.0
-
-1.2.9 / 2015-06-08
+0.4.0 / 2015-06-14
 ==================
 
-  * deps: mime-types@~2.1.1
-    - perf: fix deopt during mapping
-
-1.2.8 / 2015-06-07
-==================
-
-  * deps: mime-types@~2.1.0
-    - deps: mime-db@~1.13.0
-  * perf: avoid argument reassignment & argument slice
-  * perf: avoid negotiator recursive construction
+  * Fix a false-positive when unpiping in Node.js 0.8
+  * Support `statusCode` property on `Error` objects
+  * Use `unpipe` module for unpiping requests
+  * deps: escape-html@1.0.2
+  * deps: on-finished@~2.3.0
+    - Add defined behavior for HTTP `CONNECT` requests
+    - Add defined behavior for HTTP `Upgrade` requests
+    - deps: ee-first@1.1.1
   * perf: enable strict mode
-  * perf: remove unnecessary bitwise operator
+  * perf: remove argument reassignment
 
-1.2.7 / 2015-05-10
+0.3.6 / 2015-05-11
 ==================
 
-  * deps: negotiator@0.5.3
-    - Fix media type parameter matching to be case-insensitive
+  * deps: debug@~2.2.0
+    - deps: ms@0.7.1
 
-1.2.6 / 2015-05-07
+0.3.5 / 2015-04-22
 ==================
 
-  * deps: mime-types@~2.0.11
-    - deps: mime-db@~1.9.1
-  * deps: negotiator@0.5.2
-    - Fix comparing media types with quoted values
-    - Fix splitting media types with quoted commas
+  * deps: on-finished@~2.2.1
+    - Fix `isFinished(req)` when data buffered
 
-1.2.5 / 2015-03-13
+0.3.4 / 2015-03-15
 ==================
 
-  * deps: mime-types@~2.0.10
-    - deps: mime-db@~1.8.0
+  * deps: debug@~2.1.3
+    - Fix high intensity foreground color for bold
+    - deps: ms@0.7.0
 
-1.2.4 / 2015-02-14
+0.3.3 / 2015-01-01
 ==================
 
-  * Support Node.js 0.6
-  * deps: mime-types@~2.0.9
-    - deps: mime-db@~1.7.0
-  * deps: negotiator@0.5.1
-    - Fix preference sorting to be stable for long acceptable lists
+  * deps: debug@~2.1.1
+  * deps: on-finished@~2.2.0
 
-1.2.3 / 2015-01-31
+0.3.2 / 2014-10-22
 ==================
 
-  * deps: mime-types@~2.0.8
-    - deps: mime-db@~1.6.0
+  * deps: on-finished@~2.1.1
+    - Fix handling of pipelined requests
 
-1.2.2 / 2014-12-30
+0.3.1 / 2014-10-16
 ==================
 
-  * deps: mime-types@~2.0.7
-    - deps: mime-db@~1.5.0
+  * deps: debug@~2.1.0
+    - Implement `DEBUG_FD` env variable support
 
-1.2.1 / 2014-12-30
+0.3.0 / 2014-09-17
 ==================
 
-  * deps: mime-types@~2.0.5
-    - deps: mime-db@~1.3.1
+  * Terminate in progress response only on error
+  * Use `on-finished` to determine request status
 
-1.2.0 / 2014-12-19
+0.2.0 / 2014-09-03
 ==================
 
-  * deps: negotiator@0.5.0
-    - Fix list return order when large accepted list
-    - Fix missing identity encoding when q=0 exists
-    - Remove dynamic building of Negotiator class
+  * Set `X-Content-Type-Options: nosniff` header
+  * deps: debug@~2.0.0
 
-1.1.4 / 2014-12-10
+0.1.0 / 2014-07-16
 ==================
 
-  * deps: mime-types@~2.0.4
-    - deps: mime-db@~1.3.0
+  * Respond after request fully read
+    - prevents hung responses and socket hang ups
+  * deps: debug@1.0.4
 
-1.1.3 / 2014-11-09
+0.0.3 / 2014-07-11
 ==================
 
-  * deps: mime-types@~2.0.3
-    - deps: mime-db@~1.2.0
+  * deps: debug@1.0.3
+    - Add support for multiple wildcards in namespaces
 
-1.1.2 / 2014-10-14
+0.0.2 / 2014-06-19
 ==================
 
-  * deps: negotiator@0.4.9
-    - Fix error when media type has invalid parameter
+  * Handle invalid status codes
 
-1.1.1 / 2014-09-28
+0.0.1 / 2014-06-05
 ==================
 
-  * deps: mime-types@~2.0.2
-    - deps: mime-db@~1.1.0
-  * deps: negotiator@0.4.8
-    - Fix all negotiations to be case-insensitive
-    - Stable sort preferences of same quality according to client order
+  * deps: debug@1.0.2
 
-1.1.0 / 2014-09-02
+0.0.0 / 2014-06-05
 ==================
 
-  * update `mime-types`
-
-1.0.7 / 2014-07-04
-==================
-
-  * Fix wrong type returned from `type` when match after unknown extension
-
-1.0.6 / 2014-06-24
-==================
-
-  * deps: negotiator@0.4.7
-
-1.0.5 / 2014-06-20
-==================
-
- * fix crash when unknown extension given
-
-1.0.4 / 2014-06-19
-==================
-
-  * use `mime-types`
-
-1.0.3 / 2014-06-11
-==================
-
-  * deps: negotiator@0.4.6
-    - Order by specificity when quality is the same
-
-1.0.2 / 2014-05-29
-==================
-
-  * Fix interpretation when header not in request
-  * deps: pin negotiator@0.4.5
-
-1.0.1 / 2014-01-18
-==================
-
-  * Identity encoding isn't always acceptable
-  * deps: negotiator@~0.4.0
-
-1.0.0 / 2013-12-27
-==================
-
-  * Genesis
+  * Extracted from connect/express
