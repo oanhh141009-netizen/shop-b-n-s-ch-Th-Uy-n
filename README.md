@@ -1,201 +1,112 @@
-# bcrypt.js
+# base64 [![Build status](https://travis-ci.org/mathiasbynens/base64.svg?branch=master)](https://travis-ci.org/mathiasbynens/base64) [![Code coverage status](http://img.shields.io/coveralls/mathiasbynens/base64/master.svg)](https://coveralls.io/r/mathiasbynens/base64)
 
-Optimized bcrypt in JavaScript with zero dependencies, with TypeScript support. Compatible to the C++
-[bcrypt](https://npmjs.org/package/bcrypt) binding on Node.js and also working in the browser.
+_base64_ is a robust base64 encoder/decoder that is fully compatible with [`atob()` and `btoa()`](https://html.spec.whatwg.org/multipage/webappapis.html#atob), written in JavaScript. The base64-encoding and -decoding algorithms it uses are fully [RFC 4648](https://tools.ietf.org/html/rfc4648#section-4) compliant.
 
-[![Build Status](https://img.shields.io/github/actions/workflow/status/dcodeIO/bcrypt.js/test.yml?branch=main&label=test&logo=github)](https://github.com/dcodeIO/bcrypt.js/actions/workflows/test.yml) [![Publish Status](https://img.shields.io/github/actions/workflow/status/dcodeIO/bcrypt.js/publish.yml?branch=main&label=publish&logo=github)](https://github.com/dcodeIO/bcrypt.js/actions/workflows/publish.yml) [![npm](https://img.shields.io/npm/v/bcryptjs.svg?label=npm&color=007acc&logo=npm)](https://www.npmjs.com/package/bcryptjs)
+## Installation
 
-## Security considerations
+Via [npm](https://www.npmjs.com/):
 
-Besides incorporating a salt to protect against rainbow table attacks, bcrypt is an adaptive function: over time, the
-iteration count can be increased to make it slower, so it remains resistant to brute-force search attacks even with
-increasing computation power. ([see](http://en.wikipedia.org/wiki/Bcrypt))
-
-While bcrypt.js is compatible to the C++ bcrypt binding, it is written in pure JavaScript and thus slower ([about 30%](https://github.com/dcodeIO/bcrypt.js/wiki/Benchmark)), effectively reducing the number of iterations that can be
-processed in an equal time span.
-
-The maximum input length is 72 bytes (note that UTF-8 encoded characters use up to 4 bytes) and the length of generated
-hashes is 60 characters. Note that maximum input length is not implicitly checked by the library for compatibility with
-the C++ binding on Node.js, but should be checked with `bcrypt.truncates(password)` where necessary.
-
-## Usage
-
-The package exports an ECMAScript module with an UMD fallback.
-
-```
-$> npm install bcryptjs
+```bash
+npm install base-64
 ```
 
-```ts
-import bcrypt from "bcryptjs";
+In a browser:
+
+```html
+<script src="base64.js"></script>
 ```
 
-### Usage with a CDN
+In [Narwhal](http://narwhaljs.org/), [Node.js](https://nodejs.org/), and [RingoJS](http://ringojs.org/):
 
-- From GitHub via [jsDelivr](https://www.jsdelivr.com):<br />
-  `https://cdn.jsdelivr.net/gh/dcodeIO/bcrypt.js@TAG/index.js` (ESM)
-- From npm via [jsDelivr](https://www.jsdelivr.com):<br />
-  `https://cdn.jsdelivr.net/npm/bcryptjs@VERSION/index.js` (ESM)<br />
-  `https://cdn.jsdelivr.net/npm/bcryptjs@VERSION/umd/index.js` (UMD)
-- From npm via [unpkg](https://unpkg.com):<br />
-  `https://unpkg.com/bcryptjs@VERSION/index.js` (ESM)<br />
-  `https://unpkg.com/bcryptjs@VERSION/umd/index.js` (UMD)
-
-Replace `TAG` respectively `VERSION` with a [specific version](https://github.com/dcodeIO/bcrypt.js/releases) or omit it (not recommended in production) to use latest.
-
-When using the ESM variant in a browser, the `crypto` import needs to be stubbed out, for example using an [import map](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/script/type/importmap). Bundlers should omit it automatically.
-
-### Usage - Sync
-
-To hash a password:
-
-```ts
-const salt = bcrypt.genSaltSync(10);
-const hash = bcrypt.hashSync("B4c0/\/", salt);
-// Store hash in your password DB
+```js
+var base64 = require('base-64');
 ```
 
-To check a password:
+In [Rhino](http://www.mozilla.org/rhino/):
 
-```ts
-// Load hash from your password DB
-bcrypt.compareSync("B4c0/\/", hash); // true
-bcrypt.compareSync("not_bacon", hash); // false
+```js
+load('base64.js');
 ```
 
-Auto-gen a salt and hash:
+Using an AMD loader like [RequireJS](http://requirejs.org/):
 
-```ts
-const hash = bcrypt.hashSync("bacon", 10);
-```
-
-### Usage - Async
-
-To hash a password:
-
-```ts
-const salt = await bcrypt.genSalt(10);
-const hash = await bcrypt.hash("B4c0/\/", salt);
-// Store hash in your password DB
-```
-
-```ts
-bcrypt.genSalt(10, (err, salt) => {
-  bcrypt.hash("B4c0/\/", salt, function (err, hash) {
-    // Store hash in your password DB
-  });
-});
-```
-
-To check a password:
-
-```ts
-// Load hash from your password DB
-await bcrypt.compare("B4c0/\/", hash); // true
-await bcrypt.compare("not_bacon", hash); // false
-```
-
-```ts
-// Load hash from your password DB
-bcrypt.compare("B4c0/\/", hash, (err, res) => {
-  // res === true
-});
-bcrypt.compare("not_bacon", hash, (err, res) => {
-  // res === false
-});
-```
-
-Auto-gen a salt and hash:
-
-```ts
-await bcrypt.hash("B4c0/\/", 10);
-// Store hash in your password DB
-```
-
-```ts
-bcrypt.hash("B4c0/\/", 10, (err, hash) => {
-  // Store hash in your password DB
-});
-```
-
-**Note:** Under the hood, asynchronous APIs split an operation into small chunks. After the completion of a chunk, the execution of the next chunk is placed on the back of the [JS event queue](https://developer.mozilla.org/en/docs/Web/JavaScript/EventLoop), efficiently yielding for other computation to execute.
-
-### Usage - Command Line
-
-```
-Usage: bcrypt <input> [rounds|salt]
+```js
+require(
+  {
+    'paths': {
+      'base64': 'path/to/base64'
+    }
+  },
+  ['base64'],
+  function(base64) {
+    console.log(base64);
+  }
+);
 ```
 
 ## API
 
-### Callback types
+### `base64.version`
 
-- **Callback<`T`>**: `(err: Error | null, result?: T) => void`<br />
-  Called with an error on failure or a value of type `T` upon success.
+A string representing the semantic version number.
 
-- **ProgressCallback**: `(percentage: number) => void`<br />
-  Called with the percentage of rounds completed (0.0 - 1.0), maximally once per `MAX_EXECUTION_TIME = 100` ms.
+### `base64.encode(input)`
 
-- **RandomFallback**: `(length: number) => number[]`<br />
-  Called to obtain random bytes when both [Web Crypto API](http://www.w3.org/TR/WebCryptoAPI/) and Node.js
-  [crypto](http://nodejs.org/api/crypto.html) are not available.
+This function takes a byte string (the `input` parameter) and encodes it according to base64. The input data must be in the form of a string containing only characters in the range from U+0000 to U+00FF, each representing a binary byte with values `0x00` to `0xFF`. The `base64.encode()` function is designed to be fully compatible with [`btoa()` as described in the HTML Standard](https://html.spec.whatwg.org/multipage/webappapis.html#dom-windowbase64-btoa).
 
-### Functions
-
-- bcrypt.**genSaltSync**(rounds?: `number`): `string`<br />
-  Synchronously generates a salt. Number of rounds defaults to 10 when omitted.
-
-- bcrypt.**genSalt**(rounds?: `number`): `Promise<string>`<br />
-  Asynchronously generates a salt. Number of rounds defaults to 10 when omitted.
-
-- bcrypt.**genSalt**([rounds: `number`, ]callback: `Callback<string>`): `void`<br />
-  Asynchronously generates a salt. Number of rounds defaults to 10 when omitted.
-
-- bcrypt.**truncates**(password: `string`): `boolean`<br />
-  Tests if a password will be truncated when hashed, that is its length is greater than 72 bytes when converted to UTF-8.
-
-- bcrypt.**hashSync**(password: `string`, salt?: `number | string`): `string`
-  Synchronously generates a hash for the given password. Number of rounds defaults to 10 when omitted.
-
-- bcrypt.**hash**(password: `string`, salt: `number | string`): `Promise<string>`<br />
-  Asynchronously generates a hash for the given password.
-
-- bcrypt.**hash**(password: `string`, salt: `number | string`, callback: `Callback<string>`, progressCallback?: `ProgressCallback`): `void`<br />
-  Asynchronously generates a hash for the given password.
-
-- bcrypt.**compareSync**(password: `string`, hash: `string`): `boolean`<br />
-  Synchronously tests a password against a hash.
-
-- bcrypt.**compare**(password: `string`, hash: `string`): `Promise<boolean>`<br />
-  Asynchronously compares a password against a hash.
-
-- bcrypt.**compare**(password: `string`, hash: `string`, callback: `Callback<boolean>`, progressCallback?: `ProgressCallback`)<br />
-  Asynchronously compares a password against a hash.
-
-- bcrypt.**getRounds**(hash: `string`): `number`<br />
-  Gets the number of rounds used to encrypt the specified hash.
-
-- bcrypt.**getSalt**(hash: `string`): `string`<br />
-  Gets the salt portion from a hash. Does not validate the hash.
-
-- bcrypt.**setRandomFallback**(random: `RandomFallback`): `void`<br />
-  Sets the pseudo random number generator to use as a fallback if neither [Web Crypto API](http://www.w3.org/TR/WebCryptoAPI/) nor Node.js [crypto](http://nodejs.org/api/crypto.html) are available. Please note: It is highly important that the PRNG used is cryptographically secure and that it is seeded properly!
-
-## Building
-
-Building the UMD fallback:
-
-```
-$> npm run build
+```js
+var encodedData = base64.encode(input);
 ```
 
-Running the [tests](./tests):
+To base64-encode any Unicode string, [encode it as UTF-8 first](https://github.com/mathiasbynens/utf8.js#utf8encodestring):
 
+```js
+var base64 = require('base-64');
+var utf8 = require('utf8');
+
+var text = 'foo © bar 𝌆 baz';
+var bytes = utf8.encode(text);
+var encoded = base64.encode(bytes);
+console.log(encoded);
+// → 'Zm9vIMKpIGJhciDwnYyGIGJheg=='
 ```
-$> npm test
+
+### `base64.decode(input)`
+
+This function takes a base64-encoded string (the `input` parameter) and decodes it. The return value is in the form of a string containing only characters in the range from U+0000 to U+00FF, each representing a binary byte with values `0x00` to `0xFF`. The `base64.decode()` function is designed to be fully compatible with [`atob()` as described in the HTML Standard](https://html.spec.whatwg.org/multipage/webappapis.html#dom-windowbase64-atob).
+
+```js
+var decodedData = base64.decode(encodedData);
 ```
 
-## Credits
+To base64-decode UTF-8-encoded data back into a Unicode string, [UTF-8-decode it](https://github.com/mathiasbynens/utf8.js#utf8decodebytestring) after base64-decoding it:
 
-Based on work started by Shane Girish at [bcrypt-nodejs](https://github.com/shaneGirish/bcrypt-nodejs), which is itself
-based on [javascript-bcrypt](http://code.google.com/p/javascript-bcrypt/) (New BSD-licensed).
+```js
+var encoded = 'Zm9vIMKpIGJhciDwnYyGIGJheg==';
+var bytes = base64.decode(encoded);
+var text = utf8.decode(bytes);
+console.log(text);
+// → 'foo © bar 𝌆 baz'
+```
+
+## Support
+
+_base64_ is designed to work in at least Node.js v0.10.0, Narwhal 0.3.2, RingoJS 0.8-0.9, PhantomJS 1.9.0, Rhino 1.7RC4, as well as old and modern versions of Chrome, Firefox, Safari, Opera, and Internet Explorer.
+
+## Unit tests & code coverage
+
+After cloning this repository, run `npm install` to install the dependencies needed for development and testing. You may want to install Istanbul _globally_ using `npm install istanbul -g`.
+
+Once that’s done, you can run the unit tests in Node using `npm test` or `node tests/tests.js`. To run the tests in Rhino, Ringo, Narwhal, and web browsers as well, use `grunt test`.
+
+To generate the code coverage report, use `grunt cover`.
+
+## Author
+
+| [![twitter/mathias](https://gravatar.com/avatar/24e08a9ea84deb17ae121074d0f17125?s=70)](https://twitter.com/mathias "Follow @mathias on Twitter") |
+|---|
+| [Mathias Bynens](https://mathiasbynens.be/) |
+
+## License
+
+_base64_ is available under the [MIT](https://mths.be/mit) license.
